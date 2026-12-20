@@ -15,6 +15,7 @@ const state = {
   updateFailed: false,
   packStatus: null,
   packLogo: null,
+  playTimeByNickname: {},
 };
 
 const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
@@ -94,6 +95,14 @@ function renderPlayTime(ms) {
   const label = el('playTime');
   const text = formatPlayTime(ms);
   label.textContent = text;
+  label.classList.toggle('hidden', !text);
+}
+
+function renderNicknamePlayTime(nickname) {
+  const label = el('nickPlayTime');
+  const name = String(nickname || '').trim();
+  const text = NICK_RE.test(name) ? formatPlayTime(state.playTimeByNickname[name.toLowerCase()]) : '';
+  label.textContent = text ? `${name}: ${text}` : '';
   label.classList.toggle('hidden', !text);
 }
 
@@ -499,6 +508,71 @@ async function saveSettings() {
   );
 }
 
+function renderSkin(dataUrl) {
+  const image = el('skinImage');
+  const empty = el('skinEmpty');
+  const hasSkin = Boolean(dataUrl);
+
+  if (hasSkin) {
+    image.src = dataUrl;
+  } else {
+    image.removeAttribute('src');
+  }
+
+  image.classList.toggle('hidden', !hasSkin);
+  empty.classList.toggle('hidden', hasSkin);
+  el('skinRemove').disabled = !hasSkin;
+}
+
+function skinNickname() {
+  const nickname = el('nickname').value.trim();
+  if (!NICK_RE.test(nickname)) {
+    showError('Никнейм: 3–16 символов, только латиница, цифры и подчёркивание.', false);
+    el('nickname').focus();
+    return '';
+  }
+  return nickname;
+}
+
+async function openSkinModal() {
+  const nickname = skinNickname();
+  if (!nickname) return;
+
+  el('skinHint').textContent = `Скин для никнейма ${nickname}`;
+  renderSkin(null);
+  el('skinModal').classList.remove('hidden');
+
+  const dataUrl = await api.getSkin(nickname).catch(() => null);
+  if (el('nickname').value.trim() === nickname) renderSkin(dataUrl);
+}
+
+async function pickSkin() {
+  const nickname = skinNickname();
+  if (!nickname) return;
+
+  try {
+    const result = await api.pickSkin(nickname);
+    if (!result) return;
+    renderSkin(result.dataUrl);
+    appendLog('launcher', `Скин для ${nickname} сохранён (${result.width}×${result.height})`);
+  } catch (error) {
+    showError(errorMessage(error));
+  }
+}
+
+async function removeSkin() {
+  const nickname = skinNickname();
+  if (!nickname) return;
+
+  try {
+    await api.removeSkin(nickname);
+    renderSkin(null);
+    appendLog('launcher', `Скин для ${nickname} удалён`);
+  } catch (error) {
+    showError(errorMessage(error));
+  }
+}
+
 function openDeleteDialog() {
   const pack = state.pack;
   if (!pack || !state.packStatus?.installed || state.busy || state.running) return;
@@ -609,8 +683,19 @@ function bindEvents() {
 
   el('packSelect').addEventListener('change', (event) => selectPack(event.target.value));
 
+  el('nickname').addEventListener('input', () => renderNicknamePlayTime(el('nickname').value));
+
   el('nickname').addEventListener('change', () => {
+    renderNicknamePlayTime(el('nickname').value);
     api.setConfig({ nickname: el('nickname').value.trim() }).catch(() => {});
+  });
+
+  el('skinBtn').addEventListener('click', () => openSkinModal());
+  el('skinCloseIcon').addEventListener('click', () => el('skinModal').classList.add('hidden'));
+  el('skinPick').addEventListener('click', () => pickSkin());
+  el('skinRemove').addEventListener('click', () => removeSkin());
+  el('skinModal').addEventListener('click', (event) => {
+    if (event.target === el('skinModal')) el('skinModal').classList.add('hidden');
   });
 
   el('settingsBtn').addEventListener('click', openSettings);
@@ -664,6 +749,12 @@ function bindEvents() {
     updateButtons();
     renderPlayTime(event.playTimeMs);
 
+    if (event.nickname) {
+      const key = String(event.nickname).trim().toLowerCase();
+      state.playTimeByNickname[key] = Number(event.nicknamePlayTimeMs) || 0;
+    }
+    renderNicknamePlayTime(el('nickname').value);
+
     if (event.error) {
       setProgress(0, 'Ошибка');
       showError(event.error);
@@ -694,7 +785,9 @@ async function init() {
   el('memory').value = state.config.maxMemoryMb || '';
   el('javaPath').value = state.config.javaPath || '';
   el('appVersion').textContent = `v${state.config.appVersion || '1.0.0'}`;
+  state.playTimeByNickname = state.config.playTimeByNickname || {};
   renderPlayTime(state.config.playTimeMs);
+  renderNicknamePlayTime(state.config.nickname || '');
 
   // Обновление в прошлый раз скачалось, но не заменило app.asar.
   if (state.config.lastUpdateError) {

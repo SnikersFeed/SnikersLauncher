@@ -3,11 +3,19 @@
 const fs = require('node:fs');
 const { ipcMain, BrowserWindow, dialog, shell, app } = require('electron');
 
-const { getConfig, setUserConfig, getPlayTime, addPlayTime } = require('./config');
+const {
+  getConfig,
+  setUserConfig,
+  getPlayTimeStats,
+  getNicknamePlayTime,
+  addPlayTime,
+} = require('./config');
 const { listPacks, getPack } = require('./packs');
 const { getLauncherChangelog, getPackChangelog } = require('./changelog');
 const { syncInstance } = require('./sync');
 const { play, stop, isRunning } = require('./minecraft');
+const { startPresence, stopPresence } = require('./discord');
+const { getSkinDataUrl, saveSkinFromFile, removeSkin, deploySkins } = require('./skins');
 const { checkForUpdate, downloadAndInstallUpdate, takeUpdateResult } = require('./updater');
 const { packStatus, packLogo, deletePack } = require('./instances');
 const { instanceDir } = require('./paths');
@@ -53,9 +61,11 @@ function registerIpc() {
 
   ipcMain.handle('config:get', () => {
     const result = takeUpdateResult();
+    const playTime = getPlayTimeStats();
     return {
       ...getConfig(),
-      playTimeMs: getPlayTime(),
+      playTimeMs: playTime.totalMs,
+      playTimeByNickname: playTime.byNickname,
       appVersion: app.getVersion(),
       lastUpdateError: result && result.ok === false ? result : null,
     };
@@ -139,6 +149,26 @@ function registerIpc() {
     return result.filePaths[0];
   });
 
+  ipcMain.handle('skins:get', (_event, nickname) => getSkinDataUrl(nickname));
+
+  ipcMain.handle('skins:pick', async (_event, nickname) => {
+    validateNickname(nickname);
+    const window = getWindow();
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Выберите скин (PNG)',
+      properties: ['openFile'],
+      filters: [{ name: 'PNG', extensions: ['png'] }],
+    });
+
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return saveSkinFromFile(nickname, result.filePaths[0]);
+  });
+
+  ipcMain.handle('skins:remove', async (_event, nickname) => {
+    await removeSkin(nickname);
+    return true;
+  });
+
   ipcMain.handle('game:play', async (_event, payload = {}) => {
     if (isRunning()) throw new Error('Игра уже запущена');
 
@@ -163,6 +193,10 @@ function registerIpc() {
       onProgress: (progress) => send('progress', progress),
     });
 
+    await deploySkins(pack.id).catch((error) => {
+      console.warn('Не удалось разложить скины в сборку:', error.message);
+    });
+
     send('status', 'Подготовка Minecraft…');
     send('progress', { percent: null, label: 'Подготовка Minecraft…' });
 
@@ -177,12 +211,31 @@ function registerIpc() {
       onStatus: (message) => send('status', message),
       onLog: (stream, text) => send('log', { stream, text }),
       onExit: (event) => {
-        const playTimeMs = sessionEnded ? getPlayTime() : addPlayTime(Date.now() - startedAt);
-        sessionEnded = true;
-        send('game:exit', { ...event, playTimeMs });
+        if (!sessionEnded) {
+          sessionEnded = true;
+          addPlayTime(Date.now() - startedAt, nickname);
+        }
+        stopPresence();
+
+        const playTime = getPlayTimeStats();
+        send('game:exit', {
+          ...event,
+          nickname,
+          playTimeMs: playTime.totalMs,
+          nicknamePlayTimeMs: getNicknamePlayTime(nickname),
+        });
         showWindow();
       },
     });
+
+    if (!sessionEnded) {
+      startPresence({
+        clientId: config.discordClientId,
+        details: `Minecraft ${pack.minecraft}`,
+        state: pack.name,
+        startedAt,
+      }).catch(() => {});
+    }
 
     // Игра уже могла успеть закрыться, пока play() возвращал управление.
     if (config.hideWhilePlaying && isRunning()) hideWindow();

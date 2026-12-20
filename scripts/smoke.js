@@ -69,6 +69,16 @@ function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+function makePng(width, height) {
+  const buffer = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buffer, 0);
+  buffer.writeUInt32BE(13, 8);
+  buffer.write('IHDR', 12, 'ascii');
+  buffer.writeUInt32BE(width, 16);
+  buffer.writeUInt32BE(height, 20);
+  return buffer;
+}
+
 function makeZip(entries) {
   const zip = new AdmZip();
   for (const [name, content] of Object.entries(entries)) {
@@ -208,14 +218,35 @@ async function main() {
   assert.equal(manifestPack.id, 'manifest-id');
   assert.equal(manifestPack.minecraft, '1.20.1');
 
-  // --- счётчик времени в игре ---
-  const { getPlayTime, addPlayTime, getConfig } = require('../src/main/config');
+  // --- счётчик времени в игре: общий и по никнеймам ---
+  const {
+    getPlayTime,
+    getPlayTimeStats,
+    getNicknamePlayTime,
+    addPlayTime,
+    getConfig,
+  } = require('../src/main/config');
   assert.equal(getConfig().allowMultipleInstances, false);
   assert.equal(getPlayTime(), 0);
   assert.equal(addPlayTime(1500), 1500);
-  assert.equal(addPlayTime(2500), 4000);
-  assert.equal(addPlayTime(-100), 4000);
-  assert.equal(getPlayTime(), 4000);
+  assert.equal(addPlayTime(2500, 'Steve'), 4000);
+  assert.equal(getNicknamePlayTime('steve'), 2500);
+  assert.equal(addPlayTime(1000, 'STEVE'), 5000);
+  assert.equal(getNicknamePlayTime('Steve'), 3500);
+  assert.equal(getNicknamePlayTime('Alex'), 0);
+  assert.equal(addPlayTime(-100, 'Steve'), 5000);
+  assert.equal(getPlayTime(), 5000);
+  assert.deepEqual(getPlayTimeStats().byNickname, { steve: 3500 });
+
+  // Старый формат без byNickname читается как общий счётчик.
+  fs.writeFileSync(
+    path.join(tempRoot, 'userData', 'playtime.json'),
+    JSON.stringify({ totalMs: 7000 })
+  );
+  assert.equal(getPlayTime(), 7000);
+  assert.deepEqual(getPlayTimeStats().byNickname, {});
+  assert.equal(addPlayTime(1000, ''), 8000);
+  assert.deepEqual(getPlayTimeStats().byNickname, {});
 
   const makePack = (archive) =>
     normalizePack(
@@ -495,6 +526,32 @@ async function main() {
   await deletePack(statusPack.id);
   assert.equal(fs.existsSync(statusDir), false);
   assert.equal((await packStatus(statusPack)).installed, false);
+
+  // --- скины по никнейму и раскладка в CustomSkinLoader ---
+  const { validateSkin, saveSkinFromFile, getSkinDataUrl, removeSkin, deploySkins } =
+    require('../src/main/skins');
+  assert.deepEqual(validateSkin(makePng(64, 64)), { width: 64, height: 64 });
+  assert.deepEqual(validateSkin(makePng(128, 64)), { width: 128, height: 64 });
+  assert.throws(() => validateSkin(makePng(32, 32)));
+  assert.throws(() => validateSkin(Buffer.from('not a png')));
+
+  const skinFile = path.join(tempRoot, 'skin.png');
+  fs.writeFileSync(skinFile, makePng(64, 64));
+  const skinInstance = path.join(tempRoot, 'userData', 'data', 'instances', 'skin-pack');
+  fs.mkdirSync(skinInstance, { recursive: true });
+
+  const savedSkin = await saveSkinFromFile('TestUser', skinFile);
+  assert.equal(savedSkin.width, 64);
+  assert.match(savedSkin.dataUrl, /^data:image\/png;base64,/);
+  assert.match(await getSkinDataUrl('testuser'), /^data:image\/png;base64,/);
+
+  const deployed = path.join(skinInstance, 'CustomSkinLoader', 'LocalSkin', 'skins', 'testuser.png');
+  assert.equal(fs.existsSync(deployed), true);
+
+  await removeSkin('TestUser');
+  assert.equal(fs.existsSync(deployed), false);
+  assert.equal(await getSkinDataUrl('TestUser'), null);
+  assert.equal(await deploySkins('skin-pack'), 0);
 
   // --- автоустановка Java: нужная версия выбирается без скачивания ---
   const { ensureJava } = require('../src/main/minecraft');

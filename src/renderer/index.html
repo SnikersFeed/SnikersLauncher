@@ -50,17 +50,20 @@
         </section>
 
         <section class="form">
-          <label class="field">
+          <div class="field">
             <span>Никнейм</span>
-            <input
-              id="nickname"
-              type="text"
-              maxlength="16"
-              placeholder="Steve"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </label>
+            <div class="row">
+              <input
+                id="nickname"
+                type="text"
+                maxlength="16"
+                placeholder="Steve"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="skinBtn" class="ghost" type="button" title="Скин для никнейма">Скин</button>
+            </div>
+          </div>
 
           <label class="field">
             <span>Версия сборки</span>
@@ -112,6 +115,11 @@
           <button id="checkUpdateBtn" class="link" type="button">Проверить обновления</button>
           <button id="launcherChangelogBtn" class="link" type="button">Что нового</button>
           <span id="playTime" class="muted small hidden" title="Общее время в игре"></span>
+          <span
+            id="nickPlayTime"
+            class="muted small hidden"
+            title="Время в игре под этим никнеймом"
+          ></span>
         </div>
         <span id="appVersion" class="muted small"></span>
       </footer>
@@ -162,6 +170,34 @@
 
         <div class="modal-actions">
           <button id="settingsSave" class="primary" type="button">Сохранить</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="skinModal" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>Скин</h3>
+          <button id="skinCloseIcon" class="icon-button" type="button">✕</button>
+        </div>
+
+        <p id="skinHint" class="hint"></p>
+
+        <div class="skin-preview">
+          <img id="skinImage" class="hidden" alt="Скин" />
+          <span id="skinEmpty" class="muted small">Скин не выбран</span>
+        </div>
+
+        <p class="hint">
+          PNG 64×64 или 64×32. Скин привязан к никнейму и виден другим игрокам в сборках с
+          CustomSkinLoader.
+        </p>
+
+        <div class="modal-actions">
+          <div class="row">
+            <button id="skinRemove" class="ghost" type="button" disabled>Убрать</button>
+            <button id="skinPick" class="primary" type="button">Выбрать PNG…</button>
+          </div>
         </div>
       </div>
     </div>

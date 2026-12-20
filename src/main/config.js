@@ -21,7 +21,13 @@ const DEFAULT_CONFIG = {
   hideWhilePlaying: true,
   // Разрешать несколько окон лаунчера (игра с разных никнеймов одновременно)
   allowMultipleInstances: false,
+  // Application ID приложения Discord для Rich Presence (пусто — выключено)
+  discordClientId: '',
+  // Каталог скинов (по умолчанию skins/ в репозитории со сборками)
+  skinsUrl: '',
 };
+
+const NICKNAME_RE = /^[a-z0-9_]{3,16}$/;
 
 let cached = null;
 
@@ -47,20 +53,59 @@ function readJson(file) {
   }
 }
 
-function getPlayTime() {
-  const value = Number(readJson(playTimePath()).totalMs);
-  return Number.isFinite(value) && value > 0 ? value : 0;
+function normalizeNicknameKey(nickname) {
+  const value = String(nickname || '').trim().toLowerCase();
+  return NICKNAME_RE.test(value) ? value : '';
 }
 
-function addPlayTime(durationMs) {
+function getPlayTimeStats() {
+  const raw = readJson(playTimePath());
+  const total = Number(raw.totalMs);
+  const byNickname = {};
+
+  if (raw.byNickname && typeof raw.byNickname === 'object') {
+    for (const [name, value] of Object.entries(raw.byNickname)) {
+      const key = normalizeNicknameKey(name);
+      const ms = Math.round(Number(value));
+      if (!key || !Number.isFinite(ms) || !(ms > 0)) continue;
+      byNickname[key] = (byNickname[key] || 0) + ms;
+    }
+  }
+
+  return {
+    totalMs: Number.isFinite(total) && total > 0 ? Math.round(total) : 0,
+    byNickname,
+  };
+}
+
+function getPlayTime() {
+  return getPlayTimeStats().totalMs;
+}
+
+function getNicknamePlayTime(nickname) {
+  const key = normalizeNicknameKey(nickname);
+  if (!key) return 0;
+  return getPlayTimeStats().byNickname[key] || 0;
+}
+
+function addPlayTime(durationMs, nickname) {
   const ms = Math.round(Number(durationMs));
   if (!(ms > 0)) return getPlayTime();
 
-  const totalMs = getPlayTime() + ms;
+  const stats = getPlayTimeStats();
+  stats.totalMs += ms;
+
+  const key = normalizeNicknameKey(nickname);
+  if (key) stats.byNickname[key] = (stats.byNickname[key] || 0) + ms;
+
   const file = playTimePath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ totalMs }, null, 2), 'utf8');
-  return totalMs;
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ totalMs: stats.totalMs, byNickname: stats.byNickname }, null, 2),
+    'utf8'
+  );
+  return stats.totalMs;
 }
 
 function getConfig() {
@@ -105,14 +150,25 @@ function getLauncherRepo() {
   return config.launcherRepo;
 }
 
+function getSkinsUrl() {
+  const config = getConfig();
+  const explicit = String(config.skinsUrl || '').trim();
+  if (explicit) return explicit.replace(/\/?$/, '/');
+  if (isPlaceholderRepo(config.repo)) return '';
+  return `https://raw.githubusercontent.com/${config.repo}/${config.branch || 'main'}/skins/`;
+}
+
 module.exports = {
   DEFAULT_CONFIG,
   getConfig,
   setUserConfig,
   getPlayTime,
+  getPlayTimeStats,
+  getNicknamePlayTime,
   addPlayTime,
   getManifestUrl,
   getLauncherRepo,
+  getSkinsUrl,
   isPlaceholderRepo,
   bundledConfigPath,
   userConfigPath,

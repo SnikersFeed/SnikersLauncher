@@ -4,5 +4,6 @@
   "manifestPath": "manifest.json",
   "launcherRepo": "SnikersFeed/SnikersLauncher",
   "updateAssetPattern": "\\.exe$",
-  "server": "89.232.194.169:25565"
+  "server": "89.232.194.169:25565",
+  "discordClientId": "1584202518647414846"
 }

@@ -6,6 +6,8 @@ const { app, BrowserWindow, shell } = require('electron');
 const { registerIpc, send } = require('./ipc');
 const { getConfig } = require('./config');
 const { checkForUpdate } = require('./updater');
+const { syncRemoteSkins } = require('./skins');
+const { stopPresence } = require('./discord');
 
 const isDev = process.argv.includes('--dev');
 
@@ -81,11 +83,14 @@ if (!gotLock) {
     app.setAppUserModelId('com.simplemc.launcher');
     registerIpc();
     createWindow();
+    syncRemoteSkins().catch(() => {});
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
+
+  app.on('before-quit', () => stopPresence());
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

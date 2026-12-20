@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('launcher', {
   play: (payload) => ipcRenderer.invoke('game:play', payload),
   stop: () => ipcRenderer.invoke('game:stop'),
 
+  getSkin: (nickname) => ipcRenderer.invoke('skins:get', nickname),
+  pickSkin: (nickname) => ipcRenderer.invoke('skins:pick', nickname),
+  removeSkin: (nickname) => ipcRenderer.invoke('skins:remove', nickname),
+
   checkUpdate: () => ipcRenderer.invoke('launcher:check-update'),
   installUpdate: (info) => ipcRenderer.invoke('launcher:install-update', info),
   launcherChangelog: () => ipcRenderer.invoke('changelog:launcher'),
